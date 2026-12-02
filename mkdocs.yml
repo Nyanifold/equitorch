@@ -1,0 +1,161 @@
+site_name: Equitorch
+site_description: 统一等变神经网络包
+docs_dir: docs/zh
+site_dir: site/zh
+watch:
+  - equitorch
+hooks:
+  - scripts/mkdocs_shared_assets.py
+theme:
+  name: material
+  language: zh
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          options:
+            docstring_style: google
+            docstring_options:
+              returns_named_value: false
+            show_root_heading: true
+            show_source: false
+            heading_level: 2
+            members_order: source
+            show_examples: true
+            docstring_section_style: spacy
+            merge_init_into_class: true
+
+markdown_extensions:
+  - md_in_html
+  - attr_list
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_javascript:
+  - mathjax_config.js
+  - lang_switch.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+extra:
+  alternate:
+    - name: 中文
+      link: /zh/
+      lang: zh
+    - name: English
+      link: /en/
+      lang: en
+
+nav:
+  - 首页: index.md
+  - 系列教程:
+      - 教程总览与学习路线: tutorials/index.md
+      - 1. 对称性与群等变性基础: tutorials/01_symmetry_and_equivariance.md
+      - 2. 图数据、径向展开与消息传递: tutorials/02_molecular_graphs_and_radials.md
+      - 3. SO(3)/O(3) 表示与单输入算子: tutorials/03_so3_representations_and_operators.md
+      - 4. 张量积与二阶/自旋张量读出: tutorials/04_tensor_product_and_readouts.md
+      - 5. O(2)/SO(2) 对齐与 mmax 截断: tutorials/05_o2_alignment_and_mmax.md
+      - 6. 周期性边界条件体系: tutorials/06_periodic_systems.md
+  - 开发与复用索引: guide.md
+  - 数据与图域:
+      - 图数据、物种与条件: data/index.md
+      - 物理常数与元素表: data/constants.md
+      - 图处理与可微几何: data/processing.md
+      - 字典消费与写入: data/dictionary_contracts.md
+      - 测试数据与样例: data/testing.md
+  - 不可约表示:
+      - SO(3)/O(3): irreps/o3.md
+      - O(2) / SO(2): irreps/o2.md
+      - 独立通道表示: irreps/channeled.md
+      - 存储布局: irreps/layout.md
+      - 耦合与执行计划: irreps/coupling.md
+  - 通用原语:
+      - O(3) / SO(3) 运算:
+          - 球谐函数: primitives/spherical_harmonics.md
+          - 张量积: primitives/tensor_product.md
+          - 线性映射: primitives/linears.md
+          - 旋转与 Wigner-D 矩阵: primitives/rotation.md
+          - 激活与门控: primitives/activations.md
+          - 等变归一化: primitives/normalization.md
+          - 直积分解与逆变换: primitives/irreps_product.md
+      - O(2) / SO(2) 运算与对齐:
+          - O(2) 线性、张量积与门控: primitives/o2_ops.md
+          - O(2) 群作用与 O(3)↔O(2) 对齐: primitives/o2_alignment.md
+          - 对齐球谐卷积: primitives/aligned_convolution.md
+      - 通用与群无关原语:
+          - 径向基与截断: primitives/radials.md
+          - 分组求和与归一化指数: primitives/scatter.md
+          - 球面与 SO(3) 网格: primitives/grid.md
+          - 表示拆分与独立处理: primitives/others.md
+  - 共享网络组合:
+      - 消息与几何:
+          - 消息与局部组合: nn/interactions.md
+          - 边注意力与多头聚合: nn/attention.md
+          - 边方向与局部坐标系: nn/edge_frames.md
+      - 线性、门控与归一化扩展:
+          - 球面与特征组线性: nn/linears.md
+          - 标量激活与逐阶门控: nn/gating.md
+          - 球面与标量归一化: nn/normalization.md
+          - 网格非线性与多项式网络: nn/grid.md
+      - 标量与条件:
+          - 标量网络: nn/scalar_networks.md
+          - 标量条件: nn/scalar_conditions.md
+          - 标量缩放与偏移: nn/scalar_scaling.md
+      - 物理与张量读出:
+          - 物理读出: nn/physical_readout.md
+          - 张量读出: nn/tensor_readout.md
+          - 梯度输出: nn/gradient_output.md
+      - 参数化、正则与执行:
+          - 低秩权重: nn/low_rank.md
+          - 专家权重与导出: nn/experts.md
+          - 随机正则: nn/regularization.md
+          - 执行与自动微分: nn/execution.md
+  - 参考网络:
+      - 势能与图网络:
+          - NequIP: networks/nequip.md
+          - Allegro: networks/allegro.md
+          - MACE: networks/mace.md
+          - GGNN EquFlash: networks/ggnn.md
+      - 球面 Transformer 与 SO(2):
+          - EquiformerV2: networks/equiformer_v2.md
+          - EquiformerV3: networks/equiformer_v3.md
+          - eSEN: networks/esen.md
+          - Fairchem eSCN: networks/escn.md
+          - Fairchem UMA: networks/fairchem.md
+          - DPA-4 SeZM 模块: networks/dpa4.md
+      - 量子哈密顿量:
+          - QHNet 与轨道展开: networks/qhnet.md
+          - QHNetV2: networks/qhnet_v2.md
+          - QHFlow2: networks/qhflow2.md
+          - DeepH-2: networks/deeph2.md
+          - DeePTB-E3 (SLEM/LEM): networks/deeptb_e3.md
+  - 转换与验证:
+      - 总览与状态提交: conversion/index.md
+      - 输入与基础映射:
+          - 输入图与来源字段: conversion/input_fields.md
+          - 线性与张量积映射: conversion/tensor_maps.md
+          - 对称多项式基转换: conversion/contractions.md
+          - 网格固定基与参数: conversion/grid_fields.md
+          - 注意力与随机组合: conversion/stochastic.md
+      - 模型转换:
+          - 局部消息与边张量势转换: conversion/local_potentials.md
+          - 多体势转换: conversion/manybody_potentials.md
+          - 球面网络与局部注意力转换: conversion/spherical_models.md
+          - 径向卷积与多头模型转换: conversion/esen_models.md
+          - 条件主干与数据集读出转换: conversion/uma_models.md
+          - 轨道矩阵与连续条件转换: conversion/orbital_models.md
+          - 描述符与条件性质拟合转换: conversion/conditioned_models.md
+      - 状态与数值验证:
+          - 参数化与快照: conversion/parameter_state.md
+          - 数值与高阶验证: conversion/verification.md
+  - 数学定义:
+      - 总览与符号: math/index.md
+      - 通用原语: math/core.md
+      - 共享网络组合: math/shared.md
+      - 网络与子模块: math/networks.md
+      - 表示与图数据: math/representations.md
+      - 转换与校验: math/conversion.md

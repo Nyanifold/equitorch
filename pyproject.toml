@@ -1,0 +1,70 @@
+[project]
+name = "equitorch"
+version = "0.2.0"
+description = "Unified equivariant neural network package for molecular potentials"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "equitorch/core/_triton_wigner/LICENSE.txt"]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "torch>=2.13",
+    "cuequivariance-torch>=0.10.0",
+    "cuequivariance-ops-torch-cu12",
+    "numpy",
+    "e3nn",
+    "opt-einsum-fx>=0.1.4",
+]
+
+[project.optional-dependencies]
+graph = ["torch-cluster", "ase"]  # 仅邻居指派
+convert = ["torch-cluster", "ase", "torch-geometric"]  # 跨框架转换与图输入准备
+test = ["pytest", "torch-cluster", "ase", "torch-geometric", "matplotlib"]  # 单元测试与验证
+dev = ["pytest", "torch-cluster", "ase", "torch-geometric", "matplotlib", "pre-commit", "ruff>=0.15.22"]
+
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.package-data]
+"equitorch.core._triton_wigner" = ["LICENSE.txt", "PROVENANCE.md"]
+"equitorch.core" = ["data/*.npz"]
+
+[tool.setuptools.packages.find]
+include = ["equitorch*"]
+
+[tool.pytest.ini_options]
+testpaths = ["equitorch/tests"]
+pythonpath = ["."]
+addopts = ["--strict-markers"]
+markers = [
+    "unit: Unit behavior and algebraic API checks",
+    "contract: Shape, layout, and input contract checks",
+    "equivariance: Symmetry and equivariance checks",
+    "higher_ad: Higher derivatives and autodiff checks",
+    "parity: Numerical agreement with reference implementations",
+    "backend: Execution backend and kernel checks",
+    "convert: Conversion infrastructure checks",
+    "model: Model architecture and behavior checks",
+    "integration: End-to-end integration checks",
+    "benchmark: Performance measurements",
+    "cuda: Test body references CUDA; CPU parameters remain enabled",
+    "triton: Triton kernel capability checks",
+    "compile: Compiled execution checks",
+    "subprocess: Subprocess execution checks",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.22",
+    "setuptools<81",
+]

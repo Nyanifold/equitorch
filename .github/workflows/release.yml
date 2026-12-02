@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify distributions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify release tag matches package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#v}"
+          PYPROJECT_VER=$(python3 -c 'import pathlib, tomllib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')
+          INIT_VER=$(python3 -c 'import pathlib, re; print(re.search(r"__version__\s*=\s*\"([^\"]+)\"", pathlib.Path("equitorch/__init__.py").read_text(encoding="utf-8")).group(1))')
+          echo "Release tag: ${TAG} | pyproject.toml: ${PYPROJECT_VER} | equitorch/__init__.py: ${INIT_VER}"
+          if [ "${TAG}" != "${PYPROJECT_VER}" ] || [ "${TAG}" != "${INIT_VER}" ]; then
+            echo "::error::Release tag (${TAG}) does not match pyproject.toml (${PYPROJECT_VER}) or equitorch/__init__.py (${INIT_VER})"
+            exit 1
+          fi
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist and wheel
+        run: uv build
+
+      - name: Check distribution metadata
+        run: uvx twine check --strict dist/*
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/equitorch
+    permissions:
+      id-token: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  rebuild-readthedocs:
+    name: Rebuild Read the Docs (EN & ZH)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Read the Docs builds via API v3
+        shell: bash
+        env:
+          RTD_TOKEN: ${{ secrets.READTHEDOCS_TOKEN }}
+          RTD_PROJECTS: ${{ vars.RTD_PROJECTS || 'equitorch equitorch-zh' }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RTD_TOKEN}" ]; then
+            echo "::error::Secret READTHEDOCS_TOKEN is not set."
+            exit 1
+          fi
+
+          # Trigger latest, stable, and the released tag on both English and Chinese RTD projects.
+          RTD_VERSIONS="latest stable ${RELEASE_TAG}"
+          for project in ${RTD_PROJECTS}; do
+            for version in ${RTD_VERSIONS}; do
+              echo "Triggering Read the Docs build: ${project} (${version})"
+              body_file=$(mktemp)
+              status=$(curl -sS -o "${body_file}" -w "%{http_code}" -X POST \
+                -H "Authorization: Token ${RTD_TOKEN}" \
+                "https://app.readthedocs.org/api/v3/projects/${project}/versions/${version}/builds/")
+              if [ "${status}" = "200" ] || [ "${status}" = "201" ] || [ "${status}" = "202" ]; then
+                echo "  -> Triggered (HTTP ${status})"
+              elif [ "${status}" = "404" ]; then
+                echo "::warning::Skipped ${project}/${version} (HTTP 404: version not active on RTD yet; ensure Automation Rules are enabled for release tags)."
+              else
+                echo "::error::Failed to trigger ${project}/${version} (HTTP ${status}): $(cat "${body_file}")"
+                rm -f "${body_file}"
+                exit 1
+              fi
+              rm -f "${body_file}"
+            done
+          done

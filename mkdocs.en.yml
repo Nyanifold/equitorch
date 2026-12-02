@@ -1,0 +1,161 @@
+site_name: Equitorch
+site_description: Unified Equivariant Neural Network Package
+docs_dir: docs/en
+site_dir: site/en
+watch:
+  - equitorch
+hooks:
+  - scripts/mkdocs_shared_assets.py
+theme:
+  name: material
+  language: en
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          options:
+            docstring_style: google
+            docstring_options:
+              returns_named_value: false
+            show_root_heading: true
+            show_source: false
+            heading_level: 2
+            members_order: source
+            show_examples: true
+            docstring_section_style: spacy
+            merge_init_into_class: true
+
+markdown_extensions:
+  - md_in_html
+  - attr_list
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_javascript:
+  - mathjax_config.js
+  - lang_switch.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+extra:
+  alternate:
+    - name: 中文
+      link: /zh/
+      lang: zh
+    - name: English
+      link: /en/
+      lang: en
+
+nav:
+  - Home: index.md
+  - Tutorials:
+      - Overview and Learning Path: tutorials/index.md
+      - 1. Symmetry and Equivariance Foundations: tutorials/01_symmetry_and_equivariance.md
+      - 2. Molecular Graphs and Radials: tutorials/02_molecular_graphs_and_radials.md
+      - 3. SO(3)/O(3) Representations and Operators: tutorials/03_so3_representations_and_operators.md
+      - 4. Tensor Products and Tensor Readouts: tutorials/04_tensor_product_and_readouts.md
+      - 5. O(2)/SO(2) Alignment and mmax Truncation: tutorials/05_o2_alignment_and_mmax.md
+      - 6. Periodic Boundary Systems: tutorials/06_periodic_systems.md
+  - Development and Reuse Guide: guide.md
+  - Data and Graph Domains:
+      - Graph Data, Species, and Conditions: data/index.md
+      - Physical Constants and Element Tables: data/constants.md
+      - Graph Processing and Geometry: data/processing.md
+      - Dictionary Contracts: data/dictionary_contracts.md
+      - Test Data and Fixtures: data/testing.md
+  - Irreducible Representations:
+      - SO(3)/O(3): irreps/o3.md
+      - O(2) / SO(2): irreps/o2.md
+      - Channeled Irreps: irreps/channeled.md
+      - Memory Layouts: irreps/layout.md
+      - Couplings and Execution Plans: irreps/coupling.md
+  - Core Primitives:
+      - O(3) / SO(3) Operations:
+          - Spherical Harmonics: primitives/spherical_harmonics.md
+          - Tensor Products: primitives/tensor_product.md
+          - Linear Maps: primitives/linears.md
+          - Rotations and Wigner-D Matrices: primitives/rotation.md
+          - Activations and Gating: primitives/activations.md
+          - Equivariant Normalization: primitives/normalization.md
+          - Representation Decomposition and Factorization: primitives/irreps_product.md
+      - O(2) / SO(2) Operations and Alignment:
+          - O(2) Linear, Tensor Product, and Gating: primitives/o2_ops.md
+          - O(2) Actions and O(3)↔O(2) Alignment: primitives/o2_alignment.md
+          - Aligned Spherical Convolution: primitives/aligned_convolution.md
+      - General and Group-Agnostic Primitives:
+          - Radial Bases and Cutoffs: primitives/radials.md
+          - Scatter Sum and Softmax: primitives/scatter.md
+          - Spherical and SO(3) Grids: primitives/grid.md
+          - Representation Splitting and Independent Processing: primitives/others.md
+  - Shared Network Modules:
+      - Messages and Geometry:
+          - Messages and Local Compositions: nn/interactions.md
+          - Edge Attention and Multi-Head Aggregation: nn/attention.md
+          - Edge Coordinate Frames: nn/edge_frames.md
+      - Extended Linears, Gating, and Normalization:
+          - Spherical and Feature-Group Linears: nn/linears.md
+          - Scalar Activations and Degree-Wise Gating: nn/gating.md
+          - Spherical and Scalar Normalization: nn/normalization.md
+          - Grid Nonlinearities and Polynomial Networks: nn/grid.md
+      - Scalars and Conditioning:
+          - Scalar Networks: nn/scalar_networks.md
+          - Scalar Conditioning: nn/scalar_conditions.md
+          - Scalar Scaling and Shifting: nn/scalar_scaling.md
+      - Physical and Tensor Readouts:
+          - Physical Readouts: nn/physical_readout.md
+          - Tensor Readouts: nn/tensor_readout.md
+          - Gradient Outputs: nn/gradient_output.md
+      - Parameterization, Regularization, and Execution:
+          - Low-Rank Weights: nn/low_rank.md
+          - Expert Weights and Export: nn/experts.md
+          - Stochastic Regularization: nn/regularization.md
+          - Execution and Autodiff: nn/execution.md
+  - Reference Networks:
+      - Potentials and Graph Networks:
+          - NequIP: networks/nequip.md
+          - Allegro: networks/allegro.md
+          - MACE: networks/mace.md
+          - GGNN EquFlash: networks/ggnn.md
+      - Spherical Transformers and SO(2):
+          - EquiformerV2: networks/equiformer_v2.md
+          - EquiformerV3: networks/equiformer_v3.md
+          - eSEN: networks/esen.md
+          - Fairchem eSCN: networks/escn.md
+          - Fairchem UMA: networks/fairchem.md
+          - DPA-4 SeZM Modules: networks/dpa4.md
+      - Quantum Hamiltonians:
+          - QHNet and Orbital Expansion: networks/qhnet.md
+          - QHNetV2: networks/qhnet_v2.md
+          - QHFlow2: networks/qhflow2.md
+          - DeepH-2: networks/deeph2.md
+          - DeePTB-E3 (SLEM/LEM): networks/deeptb_e3.md
+  - Conversion and Verification:
+      - Overview and State Submission: conversion/index.md
+      - Inputs and Basic Mappings:
+          - Input Graphs and Source Fields: conversion/input_fields.md
+          - Linear and Tensor-Product Mappings: conversion/tensor_maps.md
+          - Symmetric Polynomial Basis Conversion: conversion/contractions.md
+          - Fixed Grid Bases and Parameters: conversion/grid_fields.md
+          - Attention and Stochastic Compositions: conversion/stochastic.md
+      - Model Conversion:
+          - Local Message and Edge-Tensor Potential Conversion: conversion/local_potentials.md
+          - Many-Body Potential Conversion: conversion/manybody_potentials.md
+          - Spherical Network and Local Attention Conversion: conversion/spherical_models.md
+          - Radial Convolution and Multi-Head Model Conversion: conversion/esen_models.md
+          - Conditioned Backbone and Dataset Readout Conversion: conversion/uma_models.md
+          - Orbital Matrix and Continuous Condition Conversion: conversion/orbital_models.md
+          - Descriptor and Conditioned Property Fitting Conversion: conversion/conditioned_models.md
+      - State and Numerical Verification:
+          - Parameterization and Snapshots: conversion/parameter_state.md
+          - Numerical and Higher-Order Verification: conversion/verification.md
+  - Mathematical Definitions:
+      - Overview and Notation: math/index.md
+      - Core Primitives: math/core.md
+      - Shared Network Modules: math/shared.md
+      - Networks and Submodules: math/networks.md
+      - Representations and Graph Data: math/representations.md
+      - Conversion and Verification: math/conversion.md

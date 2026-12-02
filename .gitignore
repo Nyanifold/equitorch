@@ -1,0 +1,58 @@
+# Claude
+CLAUDE.md
+AGENTS.md
+
+.claude/
+.*_cache/
+
+# Local debug & internal workspace artifacts
+debug/
+log.log
+kpm-dependencies.toml
+
+# Design docs & logs (development artifacts, not distributable)
+dev-docs/
+
+# Reference implementations (cloned external repos)
+reference/
+references/
+reference_survey/
+knowledge_modules/
+
+# Docs build output & dev servers
+site/
+site_en/
+docs-server.log
+docs-server.pid
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environment
+.venv/
+venv/
+*.egg
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# pytest
+.pytest_cache/
+htmlcov/
+.coverage

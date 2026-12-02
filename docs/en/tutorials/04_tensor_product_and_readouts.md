@@ -1,0 +1,440 @@
+# Chapter 4: $SO(3)/O(3)$ Tensor Products and Irreducible Representation Encoding/Readout for Rank-2 and Spin Tensors
+
+The equivariant linear layers in Chapter 3 are strictly confined within each individual $(l, p)$ block—they cannot couple `1o` directional information into a `2e` quadrupole moment, nor can they multiply two vectors together. To enable interactions across different angular momenta, or to reconstruct physical rank-2 tensors (such as polarizability and stress) and quantum-mechanical orbital/spin Hamiltonians from hidden network features, we need the core tool of this chapter: **bilinear tensor products and orthogonal direct-product decomposition**.
+
+As before, we build directly from geometric and matrix intuition without assuming prior knowledge of representation theory, introducing each rule right where it is used.
+
+---
+
+## 4.1 $SO(3)$ and $O(3)$ Tensor Products: Unweighted Full Paths and Weighted Selectable Paths {#tensor-product}
+
+### Why Does Taking the Outer Product of Two Vectors Produce New Angular Momenta?
+
+Taking the outer product of two 3D polar vectors $\mathbf{u}, \mathbf{v} \in \mathbb{R}^3$ (each carrying a `1o` representation) yields a $3\times 3$ matrix $T_{ij} = u_i v_j$ (9 numbers in total). In linear algebra, any $3\times 3$ matrix can be orthogonally decomposed into three parts:
+1. **Trace (1D)**: $\frac{1}{3}\operatorname{Tr}(T) = \frac{1}{3}(\mathbf{u}\cdot\mathbf{v})$ — invariant under both rotation and inversion, which is a **`0e` scalar**;
+2. **Antisymmetric part (3D)**: $\frac{1}{2}(T - T^\top)$, equivalent to the cross product $\mathbf{u}\times\mathbf{v}$ — rotates as degree 1, and under inversion the two polar-vector minus signs cancel, making it a **`1e` axial vector (pseudovector)**;
+3. **Traceless symmetric part (5D)**: $\frac{1}{2}(T + T^\top) - \frac{1}{3}\operatorname{Tr}(T)I_3$ — these 5 independent components mix only among themselves under rotation, forming a **`2e` quadrupole**!
+
+Notice that $1 + 3 + 5 = 9$: the $3\times 3$ outer-product space is **losslessly partitioned**! The fixed orthogonal projection table specifying how the product of two representation blocks splits into standard target blocks is called the **Clebsch–Gordan (CG) coefficients** $C^{l_3, m_3}_{l_1, m_1; l_2, m_2}$:
+
+$$
+\big(u^{(l_1, p_1)} \otimes_{l_3} v^{(l_2, p_2)}\big)_{m_3}
+= \sum_{m_1=-l_1}^{l_1} \sum_{m_2=-l_2}^{l_2} C^{l_3, m_3}_{l_1, m_1; l_2, m_2}\, u^{(l_1, p_1)}_{m_1}\, v^{(l_2, p_2)}_{m_2}.
+$$
+
+Not every pair of blocks can couple into an arbitrary target block; coupling obeys two simple **selection rules** (analogous to adding and subtracting two angular momentum vectors):
+1. **Angular momentum triangle rule**: the output angular degree $l_3$ must satisfy $|l_1 - l_2| \le l_3 \le l_1 + l_2$ (for example, $1 \otimes 1$ can only produce $0, 1, 2$);
+2. **$O(3)$ parity multiplication rule**: the output parity equals the product of the two input parities $p_3 = p_1 p_2$ (even $\times$ even $=$ even, odd $\times$ odd $=$ even, even $\times$ odd $=$ odd; pure $SO(3)$ has no such restriction).
+
+### Core `equitorch` Tensor Product Convention: Orthogonal Separation of Copy Paths and Channel `mode`
+
+In `equitorch`, "which copies multiply with which" and "how independent channels $C$ are paired" are completely decoupled:
+
+1. **Copy connections (`paths` / `copy_paths`)**:
+   - `paths=[(i1, i2, i3), ...]` filters allowed block triplets by block index;
+   - `copy_paths=[(I, J, K), ...]` further specifies exact connections by global canonical copy index (by default, all valid combinations are enumerated, with total path count denoted $P$).
+2. **Three independent channel modes `mode`** (the first input always carries an explicit channel axis `(N, D1, C)`, and both inputs share the row count $N$):
+
+| `equitorch` Channel Mode | First Input Shape | Second Input Shape | Output Shape | Typical Use Case |
+|---|---|---|---|---|
+| `"uuu"` | `(N, D1, C)` | `(N, D2, C)` | `(N, D3, C)` | Channel-wise one-to-one product of two multi-channel features (e.g., Allegro) |
+| `"u1u"` | `(N, D1, C)` | `(N, D2)` or `(N, D2, 1)` | `(N, D3, C)` | Second input is single-channel (e.g., edge-direction spherical harmonics), broadcast across $C$ channels |
+| `"uu1"` | `(N, D1, C)` | `(N, D2, C)` | `(N, D3)` or `(N, D3, 1)` | Channel-wise product followed by summation/reduction over $C$ to a single channel |
+
+### Unweighted Full Paths, Weighted Paths, and Directional Message Layer
+
+- **`equitorch.FullTensorProduct`**: parameter-free; splits the product of every valid pair of input copies into separate output copies (useful when keeping all products intact before mixing with `PerIrrepLinear`).
+- **`equitorch.TensorProduct`**: explicitly specifies `irreps_out` and assigns learnable weights to each allowed path (total weight count `C * P`; when `internal_weights=False`, `forward` accepts either shared weights `(C, P)` or per-edge weights `(N, C, P)` generated by a radial MLP).
+- **`equitorch.nn.TensorProductMessage`**: bundles "gather sender features $\to$ weighted `u1u` tensor product with single-channel edge spherical harmonics $\to$ `ScatterSum` aggregation onto receivers" into a one-line graph message layer (note that its node input/output uses the flattened layout `(N, D * C)` and edge weights have shape `(E, P * C)`).
+
+---
+
+### Example 4.1: `1o ⊗ 1o` Decomposition and Resolving Bond Angles with a Directional Equivariant MPNN
+
+First, use the parameter-free `FullTensorProduct` to multiply two 3D vectors $\mathbf{u}, \mathbf{v}$ and verify directly that the first two segments of the `1x0e + 1x1e + 1x2e` output match the dot product $\mathbf{u}\cdot\mathbf{v}$ and cross product $\mathbf{u}\times\mathbf{v}$:
+
+```python
+import math
+import torch
+import torch.nn as nn
+from equitorch import ChanneledIrreps, FullTensorProduct, SphericalHarmonics, TensorNorm
+from equitorch.core import RadialBasis, PolynomialCutoff
+from equitorch.data import SpeciesTable
+from equitorch.processing import edge_displacements
+from equitorch.nn import RadialFeatures, TensorProductMessage
+from equitorch.nn.mlp import ScalarMLPFunction
+
+s1 = ChanneledIrreps("1x1o", 1)
+ftp = FullTensorProduct(s1, s1, mode="uuu").double()
+print("1o ⊗ 1o output irreps:", ftp.irreps_out)
+
+u_euc = torch.tensor([[1.0, 2.0, -1.0]], dtype=torch.float64)
+v_euc = torch.tensor([[0.5, -1.0, 2.0]], dtype=torch.float64)
+u_1o = u_euc[:, [1, 2, 0]].unsqueeze(-1)  # Convert to equitorch (y, z, x) and add C=1 axis
+v_1o = v_euc[:, [1, 2, 0]].unsqueeze(-1)
+
+out_uv = ftp(u_1o, v_1o).squeeze(-1)  # (1, 9): [0e(1), 1e(3), 2e(5)]
+dot_ref = (u_euc * v_euc).sum(dim=-1, keepdim=True)
+cross_ref = torch.linalg.cross(u_euc, v_euc)
+cross_1e_xyz = out_uv[:, 1:4][:, [2, 0, 1]]  # (y, z, x) -> (x, y, z)
+
+print("0e component / (u·v) ratio:", round((out_uv[:, :1] / dot_ref).item(), 6))
+print("1e component / (u×v) ratio:", [round(x, 6) for x in (cross_1e_xyz / cross_ref)[0].tolist()])
+```
+
+```text
+1o ⊗ 1o output irreps: 1x0e + 1x1e + 1x2e
+0e component / (u·v) ratio: 0.57735
+1e component / (u×v) ratio: [0.707107, 0.707107, 0.707107]
+```
+
+Here `0.57735` is exactly $1/\sqrt{3}$ and `0.707107` is exactly $1/\sqrt{2}$—the normalization constants of the orthonormal CG coefficients!
+
+Now let us upgrade the Chapter 2 model using `RadialFeatures` + `ScalarMLPFunction` + `TensorProductMessage` + `TensorNorm`, and test whether it distinguishes a square-planar geometry from a regular tetrahedron with identical bond lengths:
+
+```python
+class EquivariantMPNN(nn.Module):
+    def __init__(self, num_types=2, channels=8, num_basis=8, r_cut=2.5):
+        super().__init__()
+        self.node_spec = ChanneledIrreps("1x0e + 1x1o + 1x2e", channels)
+        self.sh = SphericalHarmonics(2, normalization="component", normalize_input=True)
+        self.embed = nn.Embedding(num_types, channels)
+        self.radial = RadialFeatures(
+            RadialBasis(num_basis, r_cut=r_cut, kind="bessel_sin"),
+            PolynomialCutoff(r_max=r_cut, p=6),
+        )
+        self.msg = TensorProductMessage(self.node_spec, self.sh.o3_irreps, self.node_spec)
+        self.rad_mlp = ScalarMLPFunction(num_basis, self.msg.weight_numel, 1, 16, "silu")
+        self.tnorm = TensorNorm(self.node_spec)
+        self.head = nn.Linear(3 * channels, 1)
+
+    def forward(self, pos, atom_types, edge_index):
+        N, D, C = pos.shape[0], self.node_spec.irreps.dim, self.node_spec.num_channels
+        h = pos.new_zeros(N, D, C)
+        h[:, 0, :] = self.embed(atom_types)
+        h_flat = h.flatten(-2)  # TensorProductMessage accepts (N, D * C)
+        vec = edge_displacements(pos, edge_index)
+        dist = torch.linalg.vector_norm(vec, dim=-1)
+        w = self.rad_mlp(self.radial(dist))
+        sh_edge = self.sh(vec)
+        # Layer 1 writes directional info; Layer 2 couples neighbor directions into angle-sensitive 0e invariants
+        h_flat = h_flat + self.msg(h_flat, sh_edge, w, edge_src=edge_index[0], edge_dst=edge_index[1], num_nodes=N)
+        h_flat = h_flat + self.msg(h_flat, sh_edge, w, edge_src=edge_index[0], edge_dst=edge_index[1], num_nodes=N)
+        inv = self.tnorm(h_flat.unflatten(-1, (D, C))).flatten(-2)  # (N, 3 * C)
+        return self.head(inv).sum()
+
+torch.manual_seed(0)
+eq_model = EquivariantMPNN().double()
+d = 1.5
+s = d / math.sqrt(3.0)
+pos_sq  = torch.tensor([[0,0,0], [d,0,0], [-d,0,0], [0,d,0], [0,-d,0]], dtype=torch.float64)
+pos_tet = torch.tensor([[0,0,0], [s,s,s], [s,-s,-s], [-s,s,-s], [-s,-s,s]], dtype=torch.float64)
+types = SpeciesTable((1, 6)).encode(torch.tensor([6, 1, 1, 1, 1]))
+edge_c = torch.tensor([[1, 2, 3, 4], [0, 0, 0, 0]], dtype=torch.long)
+
+e_sq = eq_model(pos_sq, types, edge_c)
+e_tet = eq_model(pos_tet, types, edge_c)
+print(f"Equivariant MPNN square-planar energy: {e_sq.item():.6f}")
+print(f"Equivariant MPNN tetrahedral energy:   {e_tet.item():.6f}")
+assert abs((e_sq - e_tet).item()) > 1e-3
+```
+
+```text
+Equivariant MPNN square-planar energy: -2.272039
+Equivariant MPNN tetrahedral energy:   -2.259015
+```
+
+Unlike the purely radial model in Chapter 2 that collapsed completely, the directional equivariant MPNN cleanly separates square-planar and tetrahedral geometries!
+
+![TensorProductPlan copy paths and three channel modes](../assets/tutorials/vis_4_1_tp_plans_and_modes.png)
+
+*Figure 4.1: Schematic showing block-level `paths` expanding into global canonical copy-level `copy_paths` in `TensorProductPlan` (left), and the tensor shape contracts for the three orthogonal independent channel modes `uuu`, `u1u`, and `uu1` (right).*
+
+---
+
+## 4.2 Irreducible Representation Encoding, Symmetry Constraints, and Inverse Decomposition Readout for Rank-2 Tensors {#rank2-readout}
+
+Many physical targets are not scalars or vectors, but **2D matrices / rank-2 tensors** $T \in V_A \otimes V_B$:
+- Molecular polarizability tensors $\boldsymbol{\alpha} \in \mathbb{R}^{3\times 3}$ (symmetric matrices $T_{ij} = T_{ji}$) or Born effective charges (general asymmetric $3\times 3$ matrices);
+- Quantum-chemical Hamiltonian sub-blocks $H_{pd} \in \mathbb{R}^{3\times 5}$ between the $p$ orbitals ($l=1$, 3D) of atom $i$ and the $d$ orbitals ($l=2$, 5D) of atom $j$.
+
+When a molecule undergoes a transformation $g \in O(3)$, the rows and columns of the matrix must **rotate simultaneously**, following the two-sided transformation law:
+
+$$
+T \longmapsto D_A(g)\, T\, D_B(g)^\top.
+$$
+
+How can a neural network predict matrices that strictly obey this two-sided transformation law? The secret lies in the **orthogonal isomorphism** introduced above:
+
+- **`equitorch.core.IrrepsProduct(*factors, symmetry=None)` (matrix $\to$ direct sum of irreps)**: decomposes a flattened matrix in the CG orthonormal basis into a 1D concatenated vector of irreducible components (e.g., $3\times 3$ matrix $\to$ `0e + 1e + 2e`);
+- **`equitorch.core.IrrepsFactorize(*factors, symmetry=None)` (direct sum of irreps $\to$ matrix)**: the exact inverse of `IrrepsProduct`, losslessly reconstructing the $3\times 3$ matrix from the network's predicted `0e + 1e + 2e` coefficients!
+
+### Matrix Symmetry Filtering (`symmetry` Argument)
+
+If a physical tensor itself has intrinsic symmetry (e.g., polarizability must be symmetric $\boldsymbol{\alpha} = \boldsymbol{\alpha}^\top$), simply pass `symmetry` when constructing `IrrepsProduct` / `IrrepsFactorize`:
+- `symmetry="sym"`: retains only symmetric components $T_{ij} = T_{ji}$. For `1o ⊗ 1o`, the antisymmetric `1e` block is automatically dropped, keeping only **`0e + 2e`** (1D trace + 5D traceless symmetric quadrupole = 6 independent numbers);
+- `symmetry="alt"`: retains only antisymmetric components $T_{ij} = -T_{ji}$; for `1o ⊗ 1o`, only **`1e`** (3 independent numbers) is kept;
+- For rank-3 tensors, `symmetry=[2, 1]` is also supported to filter mixed permutation symmetry components (such as piezoelectric or higher-order nonlinear susceptibilities).
+
+### Out-of-the-Box High-Level Tensor Readouts (`equitorch.nn`)
+
+- **`equitorch.nn.Rank2TensorReadout` & `equitorch.nn.PairMatrixReadout`**: dedicated to pure rank-2 physical tensors (polarizability, stress, Born effective charges, pairwise $3\times 3$ Hessians), chaining `PerIrrepLinear` + `IrrepsFactorize` + axis reordering (e.g., `"cartesian"`) + symmetrization and optional dense assembly;
+- **`equitorch.nn.SymmetricTensorReadout`**: directly reconstructs $3\times 3$ symmetric tensors from `(..., 9)` (`l=0, 1, 2`) features;
+- **`equitorch.nn.OrbitalExpansion`**: unified pure-algebraic single-block orbital expansion base (separate from `Rank2TensorReadout` because spinful readouts are fundamentally Rank-3), orthogonally supporting $SO(3)/O(3)$, static/dynamic weights (`internal_weights`), spinless/spinful (`spinful`), and **coupled irreps-level masking** (`irrep_mask` / `project`);
+- **`equitorch.nn.OperatorBlockReadout`**: thin graph-level wrapper over dual `OrbitalExpansion` branches, managing multi-element orbital padding, irreps-space element masking, `onsite`/`offsite` orchestration, and cross-edge Hermitian symmetrization $H_e \leftarrow s(H_e + H_{\mathrm{rev}(e)}^\dagger)$.
+
+---
+
+### Example 4.2: $3\times 3$ Polarizability Decomposition and Bidirectional Verification of $p\text{-}d$ Orbital Blocks
+
+First, we demonstrate how `IrrepsProduct` and `IrrepsFactorize` cleanly split a $3\times 3$ matrix into its symmetric part (`0e + 2e`) and antisymmetric part (`1e`), and use `Rank2TensorReadout` to read out a symmetric polarizability tensor directly from hidden features:
+
+```python
+import torch
+from equitorch import Irrep, Irreps, RepresentationAction, FromEuc, ToEuc
+from equitorch.core import IrrepsProduct, IrrepsFactorize, representation_from_eulers, representation_from_matrix
+from equitorch.nn import Rank2TensorReadout
+
+vec = Irrep(1, -1)  # 1o
+prod_full = IrrepsProduct(vec, vec, dtype=torch.float64)
+fact_full = IrrepsFactorize(vec, vec, dtype=torch.float64)
+print("1o ⊗ 1o irrep direct sum:", prod_full.irreps_out)
+
+torch.manual_seed(42)
+M_cart = torch.randn(2, 3, 3, dtype=torch.float64)
+perm_to_yzw = torch.tensor([1, 2, 0])
+perm_to_xyz = torch.tensor([2, 0, 1])
+
+# Reorder (x, y, z) to equitorch (y, z, x), then orthogonally decompose into [0e(1), 1e(3), 2e(5)]
+M_yzw = M_cart[:, perm_to_yzw][:, :, perm_to_yzw]
+c = prod_full(M_yzw.reshape(2, 9))
+
+# Keep only 0e + 2e to reconstruct symmetric part; keep only 1e for antisymmetric part
+c_sym = c.clone(); c_sym[:, 1:4] = 0.0
+c_alt = c.clone(); c_alt[:, 0] = 0.0; c_alt[:, 4:] = 0.0
+M_sym_rec = fact_full(c_sym).reshape(2, 3, 3)[:, perm_to_xyz][:, :, perm_to_xyz]
+M_alt_rec = fact_full(c_alt).reshape(2, 3, 3)[:, perm_to_xyz][:, :, perm_to_xyz]
+
+print("Symmetric part max reconstruction error:    ", (M_sym_rec - 0.5 * (M_cart + M_cart.transpose(-1, -2))).abs().max().item())
+print("Antisymmetric part max reconstruction error:", (M_alt_rec - 0.5 * (M_cart - M_cart.transpose(-1, -2))).abs().max().item())
+
+readout = Rank2TensorReadout("2x0e + 2x1e + 2x2e", "1o", "1o", symmetry="sym", axis_order="cartesian", dtype=torch.float64)
+alpha_tensor = readout(torch.randn(2, readout.linear.input_layout.flat_dim, dtype=torch.float64))
+print("Rank2TensorReadout output shape:", alpha_tensor.shape, "symmetry error:", (alpha_tensor - alpha_tensor.transpose(-1, -2)).abs().max().item())
+```
+
+```text
+1o ⊗ 1o irrep direct sum: 1x0e + 1x1e + 1x2e
+Symmetric part max reconstruction error:     4.440892098500626e-16
+Antisymmetric part max reconstruction error: 3.3306690738754696e-16
+Rank2TensorReadout output shape: torch.Size([2, 3, 3]) symmetry error: 0.0
+```
+
+Next, consider a general $p\text{-}d$ hopping matrix $H_{pd} \in \mathbb{R}^{3\times 5}$ between distinct orbital degrees (`1o ⊗ 2e`). `IrrepsFactorize("1o", "2e")` automatically determines that the network needs to predict `1o + 2o + 3o` ($3+5+7=15$ dimensions), and under an $O(3)$ improper rotation ($\det Q = -1$) it strictly obeys the two-sided transformation law $D^{(1o)}(Q) H_{pd} D^{(2e)}(Q)^\top$:
+
+```python
+fact_pd = IrrepsFactorize(Irreps("1o"), Irreps("2e"), dtype=torch.float64)
+print("p-d coupled irreps:", fact_pd.irreps_out)
+
+coeff_pd = torch.randn(3, 15, dtype=torch.float64)
+H_pd = fact_pd(coeff_pd).reshape(3, 3, 5)
+
+a, b, g = torch.tensor([0.7, 1.1, -0.4], dtype=torch.float64)
+D_rot = representation_from_eulers("1x1o", a, b, g)
+R_so3 = ToEuc("1x1o")(RepresentationAction("1x1o")(FromEuc("1x1o")(torch.eye(3, dtype=torch.float64)), D_rot)).T
+Q = -R_so3  # Multiply by spatial inversion -I, det(Q) = -1
+
+D_1o = representation_from_matrix(Irreps("1o"), Q).reshape(1, 3, 3)
+D_2e = representation_from_matrix(Irreps("2e"), Q).reshape(1, 5, 5)
+D_out = representation_from_matrix(fact_pd.irreps_out, Q)
+coeff_pd_rot = RepresentationAction(fact_pd.irreps_out)(coeff_pd, D_out)
+
+H_pd_lhs = fact_pd(coeff_pd_rot).reshape(3, 3, 5)
+H_pd_rhs = D_1o @ H_pd @ D_2e.transpose(-1, -2)
+err_pd = (H_pd_lhs - H_pd_rhs).abs().max()
+print(f"p-d orbital block O(3) two-sided equivariance error: {err_pd.item():.3e}")
+assert err_pd < 1e-13
+```
+
+```text
+p-d coupled irreps: 1x1o + 1x2o + 1x3o
+p-d orbital block O(3) two-sided equivariance error: 1.110e-15
+```
+
+![Orthogonal decomposition of rank-2 tensors and H2O Hamiltonian block assembly](../assets/tutorials/vis_4_2_rank2_and_hamiltonian.png)
+
+*Figure 4.2: The left panel illustrates the orthogonal decomposition of a $3\times 3$ Cartesian matrix into a `0e` trace, `1e` antisymmetric part, and `2e` traceless symmetric part; the right panel shows how onsite and offsite orbital sub-blocks of an $\mathrm{H_2O}$ molecule populate the full molecular Hamiltonian matrix slots.*
+
+---
+
+## 4.3 Tensor Readout with Spin Representations ($2O \times 2O$ Pauli Spin-Orbital) {#spin-readout}
+
+When a material exhibits **spin-orbit coupling (SOC)** or is placed in an external magnetic field, each spatial atomic orbital (among $O$ total orbitals) splits into spin-up $\uparrow$ and spin-down $\downarrow$ states. Consequently, the Hamiltonian becomes a **$2O \times 2O$ complex matrix** (interleaved `[↑, ↓]` per orbital, equivalent to $O\times O$ spin sub-blocks of size $2\times 2$: $H_{\alpha\beta} = \begin{pmatrix} H^{\uparrow\uparrow}_{\alpha\beta} & H^{\uparrow\downarrow}_{\alpha\beta} \\ H^{\downarrow\uparrow}_{\alpha\beta} & H^{\downarrow\downarrow}_{\alpha\beta} \end{pmatrix}$).
+
+How can a neural network predict complex matrices carrying half-integer spin? The solution is remarkably clean: **expand in the orthogonal Pauli matrix basis to turn spin directly into the integer representation `0e + 1e`**:
+
+$$
+H_{\alpha\beta} = \sum_{q=0}^{3} T_{\alpha\beta, q}\, \sigma_q, \qquad
+\{\sigma_0, \sigma_1, \sigma_2, \sigma_3\} = \{I,\ \sigma_y,\ \sigma_z,\ \sigma_x\}.
+$$
+
+Specifically, the three Pauli matrices ordered as `(y, z, x)`—namely $(\sigma_y, \sigma_z, \sigma_x)$—correspond to spin angular momentum operators. As we learned in Chapter 1, angular momentum is an **axial vector `1e`**, while the identity matrix $I$ is a **true scalar `0e`**! Therefore:
+- **Without spin**: spinless orbital blocks carry only natural parity (e.g., `1o ⊗ 1o = 0e + 1e + 2e` or `0e ⊗ 1o = 1o`);
+- **With spin**: coupling further with `0e + 1e` introduces **unnatural parity blocks** via the `1e` factor (for instance, `1o ⊗ 1o ⊗ 1e` produces `1e` and `3e`, and `0e ⊗ 1o ⊗ 1e` produces `0o + 1o + 2o`). Thus, spinful readouts require full **$O(3)$** parity tracking—and structurally form a **3-factor (Rank-3)** expansion rather than routing through `Rank2TensorReadout`.
+
+### Bidirectional Conversion in `equitorch.processing` and Two Physical Regimes
+
+`equitorch.processing` provides strictly mutually inverse encoding/decoding functions:
+- `spin_matrix_to_irreps(matrix)`: decomposes a `(..., 2O, 2O)` complex matrix into two `(..., O, O, 4)` real coefficient tensors `(real, imag)` (corresponding to $\{I, \sigma_y, \sigma_z, \sigma_x\}$ and $\{iI, i\sigma_y, i\sigma_z, i\sigma_x\}$, respectively);
+- `irreps_to_spin_matrix(real, imag)`: losslessly reconstructs the `(..., 2O, 2O)` complex matrix.
+
+Important: **never add `real` and `imag` across different bases**! Depending on whether the physical system is magnetic (whether it satisfies time-reversal symmetry, TRS $\mathcal{T} = i\sigma_y K$), there are two encoding regimes:
+1. **Non-magnetic SOC systems (TRS holds: $\sigma_y H_{\alpha\beta}^* \sigma_y = H_{\alpha\beta}$) $\to$ only 4 real numbers `0e + 1e` needed**:
+   Time-reversal symmetry constrains $H_{\alpha\beta}$ to lie purely in the real quaternion basis $\{I,\ i\sigma_y,\ i\sigma_z,\ i\sigma_x\}$, so `real[..., 1:4]` and `imag[..., 0]` are identically zero! Simply concatenate `real[..., :1]` and `imag[..., 1:4]` into a single `0e + 1e` tensor.
+2. **Magnetic / external-field systems (no TRS, general complex Hermitian matrix) $\to$ full 8 real numbers `2x0e + 2x1e` needed**:
+   Predict `real` (`0e+1e`) and `imag` (`0e+1e`) separately; after readout, apply `equitorch.processing.reverse_edge_rows` to directed edge pairs to symmetrize the real part and antisymmetrize the imaginary part, strictly enforcing $H_{ji} = H_{ij}^\dagger$.
+
+---
+
+### Example 4.3: Encoding and Decoding $2O \times 2O$ SOC Blocks under TRS (4 Reals) and Magnetic Non-TRS (8 Reals)
+
+First, consider a TRS-preserving non-magnetic SOC $p$-orbital ($O=3, 2O=6$) block: verify that after `spin_matrix_to_irreps`, only 4 real slots are nonzero, and that a single `0e + 1e` tensor encodes and reconstructs it losslessly:
+
+```python
+import torch
+from equitorch import Irreps
+from equitorch.core import IrrepsProduct, IrrepsFactorize
+from equitorch.processing import spin_matrix_to_irreps, irreps_to_spin_matrix, reverse_edge_rows
+
+torch.manual_seed(7)
+c0, cy, cz, cx = [torch.randn(3, 3, dtype=torch.float64) for _ in range(4)]
+real_trs = torch.zeros(3, 3, 4, dtype=torch.float64)
+imag_trs = torch.zeros(3, 3, 4, dtype=torch.float64)
+real_trs[..., 0] = c0
+imag_trs[..., 1], imag_trs[..., 2], imag_trs[..., 3] = cy, cz, cx
+H_trs = irreps_to_spin_matrix(real_trs, imag_trs)  # (6, 6) complex128
+
+# Verify time-reversal symmetry (I_3 ⊗ σ_y) H^* (I_3 ⊗ σ_y) == H
+sigma_y = torch.tensor([[0, -1j], [1j, 0]], dtype=torch.complex128)
+Sy = torch.kron(torch.eye(3, dtype=torch.complex128), sigma_y)
+assert torch.allclose(Sy @ H_trs.conj() @ Sy, H_trs)
+
+r_out, i_out = spin_matrix_to_irreps(H_trs)
+print("Max |real[..., 1:4]| in TRS matrix:", r_out[..., 1:4].abs().max().item())
+print("Max |imag[..., 0]|   in TRS matrix:", i_out[..., 0].abs().max().item())
+
+# Encode as a single 4-real (0e + 1e) tensor and couple with orbital product 1o ⊗ 1o
+spin_4 = torch.cat([r_out[..., :1], i_out[..., 1:4]], dim=-1)  # (3, 3, 4)
+prod = IrrepsProduct(Irreps("1o"), Irreps("1o"), Irreps("0e + 1e"), dtype=torch.float64)
+fact = IrrepsFactorize(Irreps("1o"), Irreps("1o"), Irreps("0e + 1e"), dtype=torch.float64)
+print("O(3) irreps from SOC p-p coupling:", prod.irreps_out)
+
+coeffs = prod(spin_4.reshape(1, -1))
+spin_4_rec = fact(coeffs).reshape(3, 3, 4)
+H_trs_rec = irreps_to_spin_matrix(
+    torch.cat([spin_4_rec[..., :1], torch.zeros(3, 3, 3, dtype=torch.float64)], dim=-1),
+    torch.cat([torch.zeros(3, 3, 1, dtype=torch.float64), spin_4_rec[..., 1:4]], dim=-1),
+)
+print(f"TRS 4-real roundtrip reconstruction error: {(H_trs - H_trs_rec).abs().max().item():.3e}")
+assert torch.allclose(H_trs, H_trs_rec)
+```
+
+```text
+Max |real[..., 1:4]| in TRS matrix: 0.0
+Max |imag[..., 0]|   in TRS matrix: 0.0
+O(3) irreps from SOC p-p coupling: 2x0e + 4x1e + 3x2e + 1x3e
+TRS 4-real roundtrip reconstruction error: 2.001e-15
+```
+
+Now consider a general magnetic directed edge pair $\{H_{01}, H_{10}\}$ where TRS is broken: we must use `2x0e + 2x1e` (8 real numbers) to encode and decode `real` and `imag` separately, and then enforce cross-edge Hermitian conjugation via `reverse_edge_rows`:
+
+```python
+edge_index = torch.tensor([[0, 1], [1, 0]], dtype=torch.long)
+rev = reverse_edge_rows(edge_index)
+
+H_01 = torch.randn(6, 6, dtype=torch.complex128)
+H_pair = torch.stack([H_01, H_01.mH], dim=0)  # (2, 6, 6), satisfying H_10 == H_01^dagger
+r_pair, i_pair = spin_matrix_to_irreps(H_pair)
+
+prod8 = IrrepsProduct(Irreps("1o"), Irreps("1o"), Irreps("2x0e + 2x1e"), dtype=torch.float64)
+fact8 = IrrepsFactorize(Irreps("1o"), Irreps("1o"), Irreps("2x0e + 2x1e"), dtype=torch.float64)
+# The 8 components of 2x0e + 2x1e are ordered as [0e_real, 0e_imag, 1e_real(3), 1e_imag(3)]
+spin_8 = torch.cat([r_pair[..., :1], i_pair[..., :1], r_pair[..., 1:4], i_pair[..., 1:4]], dim=-1)
+spin_8_rec = fact8(prod8(spin_8.reshape(2, -1))).reshape(2, 3, 3, 8)
+r_rec = torch.cat([spin_8_rec[..., 0:1], spin_8_rec[..., 2:5]], dim=-1)
+i_rec = torch.cat([spin_8_rec[..., 1:2], spin_8_rec[..., 5:8]], dim=-1)
+
+# Cross-edge Hermitian symmetrization: symmetrize real part, antisymmetrize imag part
+r_herm = 0.5 * (r_rec + r_rec[rev].transpose(-3, -2))
+i_herm = 0.5 * (i_rec - i_rec[rev].transpose(-3, -2))
+H_pair_rec = irreps_to_spin_matrix(r_herm, i_herm)
+print(f"Magnetic non-TRS 8-real roundtrip reconstruction error: {(H_pair - H_pair_rec).abs().max().item():.3e}")
+assert torch.allclose(H_pair, H_pair_rec)
+```
+
+```text
+Magnetic non-TRS 8-real roundtrip reconstruction error: 9.930e-16
+```
+
+### High-Level Unified Readouts: `OrbitalExpansion` (Irreps-Level Masking) & `OperatorBlockReadout`
+
+In production networks you do not need to assemble `IrrepsFactorize` and Pauli contractions manually. Use the unified `OrbitalExpansion(..., spinful=True)`—which automatically attaches the `1x0e + 1x1e` spin axis under $O(3)$ and masks invalid orbital shells directly in **coupled irreps space**—together with the graph-level wrapper `OperatorBlockReadout`:
+
+```python
+from equitorch.nn import OrbitalExpansion, OperatorBlockReadout
+
+torch.manual_seed(11)
+in_ir = Irreps([(2, (l, p)) for l in range(4) for p in (1, -1)])
+# Under O(3), the spin axis automatically matches 1x0e + 1x1e (axial vector), and bias is restricted to 0e
+exp = OrbitalExpansion(
+    in_ir, "2x0e + 1x1o", "2x0e + 1x1o",
+    spinful=True, internal_weights=True, dtype=torch.float64,
+)
+print("O(3) spinful coupled irreps:", exp.coupled_irreps)
+
+# Mask invalid orbital shells directly in coupled irreps space (e.g., H keeps shell 0, O keeps all 3 shells)
+x = torch.randn(2, exp.input_layout.flat_dim, dtype=torch.float64)
+shell_mask = torch.tensor([[True, False, False], [True, True, True]])
+re_ir, im_ir = exp.project(x, mask_left=shell_mask, mask_right=shell_mask)
+H_irrep_masked = exp.expand(re_ir, im_ir)
+
+# Verify exact equivalence with post-expansion matrix masking
+H_raw = exp(x)
+slot_mask = torch.tensor([[True] + [False] * 4, [True] * 5]).repeat_interleave(2, dim=-1)
+H_mat_masked = H_raw * (slot_mask[:, :, None] & slot_mask[:, None, :])
+print(f"Irreps-mask vs matrix-mask max error: {(H_irrep_masked - H_mat_masked).abs().max().item():.3e}")
+
+# Unified graph-level wrapper: multi-element O(3) orbital table + irreps masking + cross-edge Hermitianization
+readout = OperatorBlockReadout(
+    in_ir, in_ir, {1: "1x0e", 8: "2x0e + 1x1o"},
+    spinful=True, internal_weights=True, dtype=torch.float64,
+)
+data = {
+    "atomic_numbers": torch.tensor([1, 8]),
+    "pair_index": torch.tensor([[0, 1], [1, 0]]),
+    "pair_reverse": torch.tensor([1, 0]),
+    "pair_shifts": torch.zeros(2, 3),
+}
+out = readout(x, torch.randn(2, in_ir.dim, dtype=torch.float64), data)
+print("onsite / offsite shapes:", out["onsite_blocks"].shape, out["offsite_blocks"].shape)
+print("Cross-edge Hermitian error:", (out["offsite_blocks"] - out["offsite_blocks"][data["pair_reverse"]].mH).abs().max().item())
+```
+
+```text
+O(3) spinful coupled irreps: 6x0e + 4x0o + 8x1e + 8x1o + 3x2e + 4x2o + 1x3e
+Irreps-mask vs matrix-mask max error: 0.000e+00
+onsite / offsite shapes: torch.Size([2, 10, 10]) torch.Size([2, 10, 10])
+Cross-edge Hermitian error: 0.0
+```
+
+![Spin Pauli four-channel decomposition and O(3) parity coupling workflow](../assets/tutorials/vis_4_3_spin_pauli_tree.png)
+
+*Figure 4.3: A $2O\times 2O$ spin block is decomposed by `spin_matrix_to_irreps` into four Pauli channels (real and imaginary bases), then coupled with the spatial orbital outer product to generate natural-parity blocks (blue) and unnatural-parity blocks (orange), and finally reconstructed losslessly as a complex Hermitian matrix via `irreps_to_spin_matrix` and `reverse_edge_rows`.*
+
+---
+
+## Chapter Summary and Further Reading
+
+- **Tensor Products**: `FullTensorProduct`, `TensorProduct`, and `TensorProductMessage` orthogonally decouple copy connections (`paths`/`copy_paths`) from independent channel modes (`uuu`/`u1u`/`uu1`), enabling cross-degree coupling of higher-order directional features.
+- **Rank-2 and Orbital/Spin Readouts**: `Rank2TensorReadout` / `PairMatrixReadout` handle pure rank-2 physical tensors; `OrbitalExpansion` and `OperatorBlockReadout` unify static/dynamic weights, spinless Rank-2 / spinful Rank-3 (Pauli `0e + 1e`), and coupled irreps-level masking across $SO(3)$ and $O(3)$, cleanly distinguishing TRS (4 reals) from magnetic non-TRS (8 reals) regimes.
+- **Further Reading**: [Coupling and Execution Plans](../irreps/coupling.md) · [Tensor Products](../primitives/tensor_product.md) · [Irreps Product & Contraction](../primitives/irreps_product.md) · [Tensor & Orbital Readouts](../nn/tensor_readout.md)

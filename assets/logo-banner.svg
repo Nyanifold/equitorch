@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1881" height="804" viewBox="0 0 1881 804" role="img" aria-labelledby="logo-title logo-description">
+  <title id="logo-title">equitorch — vector reconstruction</title>
+  <desc id="logo-description">Four exactly symmetrical yellow and blue lobes, encircled by a purple elliptical ring, with an editable equitorch wordmark set in Consolas.</desc>
+  <metadata>{"source": "Reconstructed from the image supplied in this conversation", "construction": "One bilaterally symmetric lobe rotated by 90, 180 and 270 degrees; ring is the Boolean difference of two exactly similar elliptical arcs.", "cross_center": [942.2, 335.5], "outer_ellipse": {"cx": 941.892, "cy": 342.093, "rx": 354.655, "ry": 106.075, "rotation_degrees": 14.4652}, "inner_ellipse": {"cx": 950.897, "cy": 327.679, "scale": 0.803178}, "colors": {"background": "#F3F4F7", "gold": "#FFC107", "blue": "#42A5F5", "ring": "#9A7CEB", "text": "#2D2E2E"}, "wordmark": "Editable text, Consolas Regular, 100 px. Font is referenced, not embedded; an installed Consolas font is required for the intended lettering.", "gap": "Transparent knockouts, including all ring intersections"}</metadata>
+  <defs>
+    <!-- A single lobe guarantees exact bilateral and quarter-turn symmetry. -->
+    <path id="petal" d="M 0.000 -240.000 C 13.299 -240.000 26.829 -238.673 39.570 -233.815 C 52.310 -228.957 64.259 -220.568 71.851 -209.657 C 79.442 -198.746 82.676 -185.313 84.137 -172.735 C 85.599 -160.157 85.289 -148.434 83.133 -137.540 C 80.978 -126.645 76.978 -116.580 72.631 -106.762 C 68.285 -96.944 63.592 -87.373 57.619 -77.088 C 51.645 -66.804 44.391 -55.807 34.264 -43.642 C 25.616 -33.253 14.873 -22.013 0.000 -7.450 C -14.873 -22.013 -25.616 -33.253 -34.264 -43.642 C -44.391 -55.807 -51.645 -66.804 -57.619 -77.088 C -63.592 -87.373 -68.285 -96.944 -72.631 -106.762 C -76.978 -116.580 -80.978 -126.645 -83.133 -137.540 C -85.289 -148.434 -85.599 -160.157 -84.137 -172.735 C -82.676 -185.313 -79.442 -198.746 -71.851 -209.657 C -64.259 -220.568 -52.310 -228.957 -39.570 -233.815 C -26.829 -238.673 -13.299 -240.000 -0.000 -240.000 Z"/>
+    <g id="cross-shape" transform="translate(942.2 335.5)">
+      <use xlink:href="#petal"/>
+      <use xlink:href="#petal" transform="rotate(90)"/>
+      <use xlink:href="#petal" transform="rotate(180)"/>
+      <use xlink:href="#petal" transform="rotate(270)"/>
+    </g>
+    <!-- The second ellipse is exactly 0.803178 times the first, shifted in the same plane. -->
+    <path id="elliptical-annulus" d="M -354.65500,0.00000 A 354.65500,106.07500 0 1 0 354.65500,0.00000 A 354.65500,106.07500 0 1 0 -354.65500,0.00000 Z M -279.73206,-16.20645 A 284.85109,85.19711 0 1 0 289.97013,-16.20645 A 284.85109,85.19711 0 1 0 -279.73206,-16.20645 Z" fill-rule="evenodd" transform="translate(941.892 342.093) rotate(14.4652)"/>
+    <clipPath id="front-half" clipPathUnits="userSpaceOnUse">
+      <rect x="-700" y="0" width="1400" height="700" transform="translate(941.892 342.093) rotate(14.4652)"/>
+    </clipPath>
+    <mask id="rear-ring-clearance" maskUnits="userSpaceOnUse" x="500" y="30" width="900" height="620" style="mask-type:luminance">
+      <rect x="500" y="30" width="900" height="620" fill="white"/>
+      <use xlink:href="#cross-shape" fill="black" stroke="black" stroke-width="12" stroke-linejoin="round"/>
+    </mask>
+    <mask id="front-ring-clearance" maskUnits="userSpaceOnUse" x="500" y="30" width="900" height="620" style="mask-type:luminance">
+      <rect x="500" y="30" width="900" height="620" fill="white"/>
+      <g clip-path="url(#front-half)">
+        <use xlink:href="#elliptical-annulus" fill="black" stroke="black" stroke-width="12"/>
+      </g>
+    </mask>
+  </defs>
+  <rect id="background" x="0" y="0" width="1881" height="804" fill="#F3F4F7"/>
+  <g id="logo-icon">
+    <g id="ring-back" mask="url(#rear-ring-clearance)">
+      <use xlink:href="#elliptical-annulus" fill="#9A7CEB"/>
+    </g>
+    <g id="symmetric-cross" mask="url(#front-ring-clearance)">
+      <g transform="translate(942.2 335.5)">
+        <use id="petal-top" xlink:href="#petal" fill="#FFC107"/>
+        <use id="petal-right" xlink:href="#petal" transform="rotate(90)" fill="#42A5F5"/>
+        <use id="petal-bottom" xlink:href="#petal" transform="rotate(180)" fill="#FFC107"/>
+        <use id="petal-left" xlink:href="#petal" transform="rotate(270)" fill="#42A5F5"/>
+      </g>
+    </g>
+    <g id="ring-front" clip-path="url(#front-half)">
+      <use xlink:href="#elliptical-annulus" fill="#9A7CEB"/>
+    </g>
+  </g>
+  <text id="wordmark" x="942.2" y="707" font-family="Consolas" font-size="100" font-weight="400" font-style="normal" text-anchor="middle" fill="#2D2E2E">equitorch</text>
+</svg>
